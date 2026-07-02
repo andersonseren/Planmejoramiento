@@ -1,18 +1,16 @@
 <?php
 require_once 'db.php';
 
-// URL base del servicio Flask (cambiar después de desplegar Railway)
 $analytics_api = getenv('ANALYTICS_API_URL') ?: 'http://localhost:5000';
 
-$request = $_SERVER['REQUEST_URI'];
-$method  = $_SERVER['REQUEST_METHOD'];
+$action = $_GET['action'] ?? 'list';
+$method = $_SERVER['REQUEST_METHOD'];
 
-// --- Router simple ---
-switch (true) {
-    case $request === '/' || $request === '/index.php':
+switch ($action) {
+    case 'list':
         listarVideojuegos();
         break;
-    case $request === '/videojuego':
+    case 'videojuego':
         if ($method === 'GET' && isset($_GET['id'])) {
             mostrarVideojuego((int)$_GET['id']);
         } elseif ($method === 'POST' && isset($_POST['titulo'])) {
@@ -21,14 +19,14 @@ switch (true) {
             formularioCrearVideojuego();
         }
         break;
-    case $request === '/resena':
+    case 'resena':
         if ($method === 'POST' && isset($_POST['id_videojuego'])) {
             crearResena();
         } else {
             formularioCrearResena();
         }
         break;
-    case $request === '/estadisticas':
+    case 'estadisticas':
         if (isset($_GET['id_videojuego'])) {
             mostrarEstadisticas((int)$_GET['id_videojuego']);
         } else {
@@ -40,29 +38,30 @@ switch (true) {
         echo "Página no encontrada";
 }
 
-// ==================== FUNCIONES ====================
+// ---------- FUNCIONES ----------
 
 function listarVideojuegos() {
     global $pdo;
     $stmt = $pdo->query("SELECT id, titulo, genero, plataforma, anio_lanzamiento FROM videojuegos ORDER BY titulo");
     $juegos = $stmt->fetchAll();
     echo "<h1>GameHub - Videojuegos</h1>";
-    echo "<a href='/videojuego'>Agregar videojuego</a> | <a href='/resena'>Agregar reseña</a><hr>";
+    echo "<a href='index.php?action=videojuego'>Agregar videojuego</a> | ";
+    echo "<a href='index.php?action=resena'>Agregar reseña</a><hr>";
     foreach ($juegos as $j) {
-        echo "<p><a href='/videojuego?id={$j['id']}'>{$j['titulo']}</a> ({$j['genero']}, {$j['plataforma']} - {$j['anio_lanzamiento']})</p>";
+        echo "<p><a href='index.php?action=videojuego&id={$j['id']}'>{$j['titulo']}</a> ({$j['genero']}, {$j['plataforma']} - {$j['anio_lanzamiento']})</p>";
     }
 }
 
 function formularioCrearVideojuego() {
     echo '<h1>Nuevo Videojuego</h1>
-    <form method="POST" action="/videojuego">
+    <form method="POST" action="index.php?action=videojuego">
         Título: <input name="titulo" required><br>
         Género: <input name="genero"><br>
         Plataforma: <input name="plataforma"><br>
         Año lanzamiento: <input type="number" name="anio_lanzamiento" min="1950" max="2030"><br>
         <button>Guardar</button>
     </form>
-    <p><a href="/">Volver</a></p>';
+    <p><a href="index.php?action=list">Volver</a></p>';
 }
 
 function crearVideojuego() {
@@ -70,7 +69,7 @@ function crearVideojuego() {
     $stmt = $pdo->prepare("INSERT INTO videojuegos (titulo, genero, plataforma, anio_lanzamiento) VALUES (?, ?, ?, ?)");
     $anio = !empty($_POST['anio_lanzamiento']) ? (int)$_POST['anio_lanzamiento'] : null;
     $stmt->execute([$_POST['titulo'], $_POST['genero'] ?? '', $_POST['plataforma'] ?? '', $anio]);
-    header('Location: /');
+    header('Location: index.php?action=list');
     exit;
 }
 
@@ -87,7 +86,6 @@ function mostrarVideojuego($id) {
     echo "<h1>{$juego['titulo']}</h1>";
     echo "<p>Género: {$juego['genero']} | Plataforma: {$juego['plataforma']} | Año: {$juego['anio_lanzamiento']}</p>";
 
-    // Reseñas
     $stmt2 = $pdo->prepare("SELECT * FROM resenas WHERE id_videojuego = ? ORDER BY fecha DESC");
     $stmt2->execute([$id]);
     $resenas = $stmt2->fetchAll();
@@ -101,9 +99,9 @@ function mostrarVideojuego($id) {
         echo "<p>Sin reseñas aún.</p>";
     }
 
-    echo '<p><a href="/resena?id_videojuego='.$id.'">Agregar reseña</a></p>';
-    echo '<p><a href="/estadisticas?id_videojuego='.$id.'">Ver estadísticas</a></p>';
-    echo '<p><a href="/">Volver</a></p>';
+    echo '<p><a href="index.php?action=resena&id_videojuego='.$id.'">Agregar reseña</a></p>';
+    echo '<p><a href="index.php?action=estadisticas&id_videojuego='.$id.'">Ver estadísticas</a></p>';
+    echo '<p><a href="index.php?action=list">Volver</a></p>';
 }
 
 function formularioCrearResena() {
@@ -111,7 +109,7 @@ function formularioCrearResena() {
     global $pdo;
     $juegos = $pdo->query("SELECT id, titulo FROM videojuegos ORDER BY titulo")->fetchAll();
     echo '<h1>Nueva Reseña</h1>
-    <form method="POST" action="/resena">
+    <form method="POST" action="index.php?action=resena">
         Videojuego: <select name="id_videojuego">';
     foreach ($juegos as $j) {
         $sel = ($j['id'] == $id_sel) ? 'selected' : '';
@@ -122,7 +120,7 @@ function formularioCrearResena() {
         Calificación (1-10): <input type="number" name="calificacion" min="1" max="10" required><br>
         <button>Guardar</button>
     </form>
-    <p><a href="/">Volver</a></p>';
+    <p><a href="index.php?action=list">Volver</a></p>';
 }
 
 function crearResena() {
@@ -131,13 +129,17 @@ function crearResena() {
     $calificacion  = (int)$_POST['calificacion'];
     $comentario    = $_POST['comentario'] ?? '';
 
-    $stmt = $pdo->prepare("INSERT INTO resenas (id_videojuego, comentario, calificacion) VALUES (?, ?, ?)");
-    $stmt->execute([$id_videojuego, $comentario, $calificacion]);
+    try {
+        $stmt = $pdo->prepare("INSERT INTO resenas (id_videojuego, comentario, calificacion) VALUES (?, ?, ?)");
+        $stmt->execute([$id_videojuego, $comentario, $calificacion]);
+    } catch (PDOException $e) {
+        die("Error al guardar reseña: " . $e->getMessage());
+    }
 
     // Enviar al servicio Flask
     $data = json_encode([
         'videojuego_id' => $id_videojuego,
-        'usuario'       => 'anonimo',      // puedes cambiarlo o añadir campo usuario
+        'usuario'       => 'anonimo',
         'comentario'    => $comentario,
         'calificacion'  => $calificacion
     ]);
@@ -149,7 +151,7 @@ function crearResena() {
     curl_exec($ch);
     curl_close($ch);
 
-    header('Location: /videojuego?id=' . $id_videojuego);
+    header('Location: index.php?action=videojuego&id=' . $id_videojuego);
     exit;
 }
 
@@ -169,5 +171,5 @@ function mostrarEstadisticas($id_videojuego) {
         echo "<p>Total reseñas: {$stats['total_reviews']}</p>";
         echo "<p>Calificación promedio: " . number_format($stats['average_rating'], 1) . "/10</p>";
     }
-    echo '<p><a href="/videojuego?id='.$id_videojuego.'">Volver al juego</a></p>';
+    echo '<p><a href="index.php?action=videojuego&id='.$id_videojuego.'">Volver al juego</a></p>';
 }
